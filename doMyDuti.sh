@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # Script to set default application handler for code file extensions
-# Writes Launch Services preferences directly to avoid macOS 26.4+ confirmation dialogs
+# Writes Launch Services extension-tag handlers (Finder "Change All" style) and
+# restarts lsd once — no per-extension duti calls, so macOS 26.4+ confirmation
+# dialogs never appear.
 # Created: $(date +"%d/%m/%Y %H:%M")
 
 set -e  # Exit on error
@@ -51,7 +53,7 @@ Set default application handler for code file extensions on macOS.
 OPTIONS:
     -c, --config FILE       Config file path
     -b, --bundleId ID       Application bundle ID
-    -i, --immediate        Apply via duti with auto-accepted prompts (macOS 26.4+)
+    -i, --immediate         Accepted for compatibility; same as default (no dialogs)
     -h, --help             Show this help message
 
 BUNDLE ID RESOLUTION ORDER:
@@ -335,73 +337,9 @@ else
     echo ""
 fi
 
-# Function to ensure all configured extensions have a registered UTI in Launch Services.
-# Generates a minimal app bundle with UTImportedTypeDeclarations and registers it,
-# so that LSSetDefaultRoleHandlerForContentType (used by duti) doesn't return kLSUnknownTypeErr.
-ensure_utis_registered() {
-    local config_file="$1"
-    local helper_app="/tmp/DoMyDutiHelper.app"
-    local contents_dir="${helper_app}/Contents"
-
-    mkdir -p "$contents_dir"
-
-    # Build one UTImportedTypeDeclaration dict per extension
-    local uti_declarations=""
-    while IFS= read -r line; do
-        [[ -z "$line" ]] && continue
-        read -r extension role <<< "$line"
-        local ext_clean="${extension#.}"          # strip leading dot
-        local uti_id="com.domduti.type.${ext_clean}"
-
-        uti_declarations+="        <dict>
-            <key>UTTypeIdentifier</key>
-            <string>${uti_id}</string>
-            <key>UTTypeDescription</key>
-            <string>${ext_clean} file</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.plain-text</string>
-            </array>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>${ext_clean}</string>
-                </array>
-            </dict>
-        </dict>
-"
-    done < <(parse_jsonc_config "$config_file")
-
-    cat > "${contents_dir}/Info.plist" << PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.domduti.helper</string>
-    <key>CFBundleName</key>
-    <string>DoMyDutiHelper</string>
-    <key>CFBundleVersion</key>
-    <string>1.0</string>
-    <key>UTImportedTypeDeclarations</key>
-    <array>
-${uti_declarations}    </array>
-</dict>
-</plist>
-PLIST
-
-    /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister -f "$helper_app" 2>/dev/null
-    echo -e "${CYAN}ℹ Registered UTIs for all configured extensions${NC}"
-    echo ""
-}
-
-# Ensure UTIs exist before mapping handlers
-ensure_utis_registered "$CONFIG_FILE"
-
-# Apply handlers by updating Launch Services preferences in one batch.
-# macOS 26.4+ shows a confirmation dialog for every LSSetDefaultRoleHandler call
-# (what duti uses). Writing LSHandlers via UserDefaults avoids those prompts entirely.
+# Apply handlers by writing extension-tag LSHandlers (same store Finder "Change All"
+# uses) then restarting lsd once. macOS 26.4+ confirms every LSSetDefaultRoleHandler
+# / duti call; this path never invokes those APIs, so no confirmation dialogs appear.
 apply_handlers_via_plist() {
     local bundle_id="$1"
     local config_file="$2"
@@ -413,10 +351,11 @@ apply_handlers_via_plist() {
     swift - "$bundle_id" "$entries_file" << 'SWIFT'
 import Foundation
 
-let bundleId = CommandLine.arguments[1]
+let bundleId = CommandLine.arguments[1].lowercased()
 let entriesPath = CommandLine.arguments[2]
 let entriesURL = URL(fileURLWithPath: entriesPath)
 let suiteName = "com.apple.LaunchServices/com.apple.launchservices.secure"
+let tagClass = "public.filename-extension"
 
 let roleKeys: [String: String] = [
     "all": "LSHandlerRoleAll",
@@ -433,8 +372,8 @@ guard let defaults = UserDefaults(suiteName: suiteName) else {
 var handlers = defaults.array(forKey: "LSHandlers") as? [[String: Any]] ?? []
 let modificationDate = Int(Date().timeIntervalSinceReferenceDate)
 
-func handlerMatches(_ entry: [String: Any], contentType: String, roleKey: String) -> Bool {
-    entry["LSHandlerContentType"] as? String == contentType && entry[roleKey] != nil
+func isLegacyDomydutiHandler(_ entry: [String: Any], ext: String) -> Bool {
+    entry["LSHandlerContentType"] as? String == "com.domduti.type.\(ext)"
 }
 
 guard let entriesData = try? String(contentsOf: entriesURL, encoding: .utf8) else {
@@ -442,7 +381,15 @@ guard let entriesData = try? String(contentsOf: entriesURL, encoding: .utf8) els
     exit(1)
 }
 
+struct PlannedHandler {
+    let extensionValue: String
+    let extClean: String
+    let roleKey: String
+}
+
+var planned: [PlannedHandler] = []
 var failCount = 0
+var skipLines: [String] = []
 
 for rawLine in entriesData.split(separator: "\n") {
     let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -450,7 +397,7 @@ for rawLine in entriesData.split(separator: "\n") {
 
     let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
     guard parts.count == 2 else {
-        print("SKIP\t\(line)")
+        skipLines.append(line)
         continue
     }
 
@@ -466,19 +413,44 @@ for rawLine in entriesData.split(separator: "\n") {
         ? String(extensionValue.dropFirst())
         : extensionValue
     if extClean.isEmpty {
-        print("SKIP\t\(extensionValue)")
+        skipLines.append(extensionValue)
         continue
     }
 
-    let contentType = "com.domduti.type.\(extClean)"
-    handlers.removeAll { handlerMatches($0, contentType: contentType, roleKey: roleKey) }
-    handlers.append([
-        "LSHandlerContentType": contentType,
+    planned.append(PlannedHandler(
+        extensionValue: extensionValue,
+        extClean: extClean.lowercased(),
+        roleKey: roleKey
+    ))
+}
+
+let plannedExts = Set(planned.map(\.extClean))
+
+handlers.removeAll { entry in
+    if let tag = entry["LSHandlerContentTag"] as? String,
+       entry["LSHandlerContentTagClass"] as? String == tagClass,
+       plannedExts.contains(tag.lowercased()) {
+        return true
+    }
+    for ext in plannedExts where isLegacyDomydutiHandler(entry, ext: ext) {
+        return true
+    }
+    return false
+}
+
+for item in planned.reversed() {
+    handlers.insert([
+        "LSHandlerContentTag": item.extClean,
+        "LSHandlerContentTagClass": tagClass,
         "LSHandlerModificationDate": modificationDate,
-        "LSHandlerPreferredVersions": [roleKey: "-"],
-        roleKey: bundleId,
-    ])
-    print("OK\t\(extensionValue)")
+        "LSHandlerPreferredVersions": [item.roleKey: "-"],
+        item.roleKey: bundleId,
+    ], at: 0)
+    print("OK\t\(item.extensionValue)")
+}
+
+for line in skipLines {
+    print("SKIP\t\(line)")
 }
 
 defaults.set(handlers, forKey: "LSHandlers")
@@ -493,132 +465,19 @@ SWIFT
         echo -e "${RED}✗ Error: Failed to update Launch Services preferences${NC}"
         exit 1
     fi
-}
 
-# macOS 26.4+ confirmation prompts for each duti call. Optional fallback that
-# auto-clicks "Use" so the script can finish without manual interaction.
-start_dialog_auto_acceptor() {
-    # nohup prevents command substitution ($( ... )) from waiting on this job.
-    nohup osascript << 'APPLESCRIPT' >/dev/null 2>&1 &
-        tell application "System Events"
-            repeat
-                try
-                    if exists (process "CoreServicesUIAgent") then
-                        tell process "CoreServicesUIAgent"
-                            repeat with promptWindow in windows
-                                try
-                                    if exists (button "Use" of promptWindow) then
-                                        click button "Use" of promptWindow
-                                    end if
-                                end try
-                            end repeat
-                        end tell
-                    end if
-                end try
-                delay 0.05
-            end repeat
-        end tell
-APPLESCRIPT
-    echo $!
-}
-
-stop_dialog_auto_acceptor() {
-    local clicker_pid="$1"
-    if [[ -n "$clicker_pid" ]]; then
-        kill "$clicker_pid" 2>/dev/null || true
-        wait "$clicker_pid" 2>/dev/null || true
+    # lsd only reloads handler preferences at startup; one restart applies the batch.
+    if ! killall lsd 2>/dev/null; then
+        echo -e "${YELLOW}⚠ Could not restart Launch Services (lsd); log out/in if handlers look stale${NC}" >&2
     fi
-}
-
-apply_handlers_via_duti() {
-    local bundle_id="$1"
-    local config_file="$2"
-    local clicker_pid=""
-    local current=0
-    local total
-    local use_tty_progress=false
-    total=$(parse_jsonc_config "$config_file" | wc -l | tr -d ' ')
-
-    if ! command -v duti &> /dev/null; then
-        echo -e "${RED}✗ Error: duti is not installed (required for --immediate)${NC}" >&2
-        echo -e "${YELLOW}  Install it with: brew install duti${NC}" >&2
-        exit 1
-    fi
-
-    if [[ -t 2 ]]; then
-        use_tty_progress=true
-    fi
-
-    cleanup_duti_clicker() {
-        stop_dialog_auto_acceptor "$clicker_pid"
-    }
-    trap cleanup_duti_clicker EXIT INT TERM
-
-    echo -e "${CYAN}ℹ Starting dialog auto-acceptor...${NC}" >&2
-    clicker_pid=$(start_dialog_auto_acceptor)
-    echo -e "${CYAN}ℹ Applying ${total} handlers via duti...${NC}" >&2
-
-    while IFS= read -r line; do
-        [[ -z "$line" ]] && continue
-
-        read -r extension role <<< "$line"
-        if [[ -z "$extension" ]] || [[ -z "$role" ]]; then
-            echo -e "SKIP\t${line}"
-            continue
-        fi
-
-        current=$((current + 1))
-        if [[ "$use_tty_progress" == true ]]; then
-            printf '\r\033[K%s  [%s/%s]%s Setting %s%s%s...' \
-                "$CYAN" "$current" "$total" "$NC" "$YELLOW" "$extension" "$NC" >&2
-        else
-            echo -e "${CYAN}  [${current}/${total}]${NC} Setting ${YELLOW}${extension}${NC}..." >&2
-        fi
-
-        if duti -s "$bundle_id" "$extension" "$role" 2>/dev/null; then
-            if [[ "$use_tty_progress" == true ]]; then
-                printf '\r\033[K' >&2
-            fi
-            echo -e "OK\t${extension}"
-        else
-            if [[ "$use_tty_progress" == true ]]; then
-                printf '\r\033[K' >&2
-            fi
-            echo -e "FAIL\t${extension}\tduti returned an error"
-        fi
-    done < <(parse_jsonc_config "$config_file")
-
-    if [[ "$use_tty_progress" == true ]]; then
-        printf '\n' >&2
-    fi
-
-    trap - EXIT INT TERM
-    stop_dialog_auto_acceptor "$clicker_pid"
-}
-
-macos_major_minor() {
-    sw_vers -productVersion | awk -F. '{print $1 "." $2}'
-}
-
-needs_logout_for_handlers() {
-    local version
-    version=$(macos_major_minor)
-    awk -v v="$version" 'BEGIN {
-        split(v, parts, ".")
-        major = parts[1] + 0
-        minor = parts[2] + 0
-        exit (major > 26 || (major == 26 && minor >= 4)) ? 0 : 1
-    }'
 }
 
 # Count total entries
 TOTAL_ENTRIES=$(parse_jsonc_config "$CONFIG_FILE" | wc -l | tr -d ' ')
 echo -e "${BLUE}Found ${TOTAL_ENTRIES} file extension mappings to configure${NC}"
+echo -e "${CYAN}ℹ Writing Launch Services handlers in one batch (no confirmation dialogs)${NC}"
 if [[ "$USE_IMMEDIATE" == true ]]; then
-    echo -e "${CYAN}ℹ Using duti with auto-accepted prompts (--immediate)${NC}"
-    echo -e "${YELLOW}  System dialogs may flash briefly; grant Automation access if prompted${NC}"
-else
-    echo -e "${CYAN}ℹ Using batch Launch Services update (no confirmation dialogs)${NC}"
+    echo -e "${CYAN}ℹ --immediate is accepted for compatibility; duti/dialogs are no longer used${NC}"
 fi
 echo ""
 
@@ -627,18 +486,10 @@ SUCCESS_COUNT=0
 FAIL_COUNT=0
 SKIP_COUNT=0
 
-if [[ "$USE_IMMEDIATE" == true ]]; then
-    APPLY_HANDLERS=(apply_handlers_via_duti)
-else
-    APPLY_HANDLERS=(apply_handlers_via_plist)
-fi
-
 while IFS=$'\t' read -r status extension detail; do
     case "$status" in
         OK)
-            if [[ "$USE_IMMEDIATE" != true ]]; then
-                echo -e "${GREEN}✓${NC} Set ${YELLOW}${extension}${NC} → ${APP_NAME}"
-            fi
+            echo -e "${GREEN}✓${NC} Set ${YELLOW}${extension}${NC} → ${APP_NAME}"
             SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
             ;;
         FAIL)
@@ -650,7 +501,7 @@ while IFS=$'\t' read -r status extension detail; do
             SKIP_COUNT=$((SKIP_COUNT + 1))
             ;;
     esac
-done < <("${APPLY_HANDLERS[@]}" "$BUNDLE_ID" "$CONFIG_FILE")
+done < <(apply_handlers_via_plist "$BUNDLE_ID" "$CONFIG_FILE")
 
 echo ""
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
@@ -665,14 +516,6 @@ if [[ $SKIP_COUNT -gt 0 ]]; then
     echo -e "  ${YELLOW}Skipped:${NC}    $SKIP_COUNT"
 fi
 echo ""
-if [[ "$USE_IMMEDIATE" == true ]]; then
-    echo -e "${YELLOW}Note:${NC} Changes should take effect immediately."
-    echo -e "      Existing files may need to be re-opened."
-elif needs_logout_for_handlers; then
-    echo -e "${YELLOW}Note:${NC} On macOS 26.4+, log out and back in once for all handlers to take effect."
-    echo -e "      Or re-run with ${CYAN}--immediate${NC} to apply live via duti (dialogs auto-accepted)."
-else
-    echo -e "${YELLOW}Note:${NC} Changes take effect immediately."
-    echo -e "      Existing files may need to be re-opened."
-fi
+echo -e "${YELLOW}Note:${NC} Changes take effect immediately (Launch Services restarted)."
+echo -e "      Existing files may need to be re-opened."
 echo ""
