@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # Script to set default application handler for code file extensions
-# Writes Launch Services extension-tag handlers (Finder "Change All" style) and
-# restarts lsd once — no per-extension duti calls, so macOS 26.4+ confirmation
-# dialogs never appear.
+# Writes Launch Services handlers (content type for types macOS knows, extension
+# tag for the rest) and restarts lsd once — no per-extension duti calls, so
+# macOS 26.4+ confirmation dialogs never appear.
 
 set -e  # Exit on error
 
@@ -331,9 +331,10 @@ else
     echo ""
 fi
 
-# Apply handlers by writing extension-tag LSHandlers (same store Finder "Change All"
-# uses) then restarting lsd once. macOS 26.4+ confirms every LSSetDefaultRoleHandler
-# / duti call; this path never invokes those APIs, so no confirmation dialogs appear.
+# Apply handlers by writing LSHandlers (same store Finder "Change All" uses) then
+# restarting lsd once. Extensions with a declared type (json, md, yaml, ...) need a
+# content-type handler: an extension-tag handler alone is ignored for them.
+# macOS 26.4+ confirms every LSSetDefaultRoleHandler / duti call; this path never invokes those APIs, so no confirmation dialogs appear.
 apply_handlers_via_plist() {
     local bundle_id="$1"
     local config_file="$2"
@@ -344,6 +345,7 @@ apply_handlers_via_plist() {
 
     swift - "$bundle_id" "$entries_file" << 'SWIFT'
 import Foundation
+import UniformTypeIdentifiers
 
 let bundleId = CommandLine.arguments[1].lowercased()
 let entriesPath = CommandLine.arguments[2]
@@ -420,10 +422,22 @@ for rawLine in entriesData.split(separator: "\n") {
 
 let plannedExts = Set(planned.map(\.extClean))
 
+// Dynamic types (dyn.*) have no declared identifier; their tag handler covers them.
+func declaredType(_ ext: String) -> String? {
+    guard let type = UTType(filenameExtension: ext), !type.isDynamic else { return nil }
+    return type.identifier.lowercased()
+}
+
+let plannedTypes = Set(planned.compactMap { declaredType($0.extClean) })
+
 handlers.removeAll { entry in
     if let tag = entry["LSHandlerContentTag"] as? String,
        entry["LSHandlerContentTagClass"] as? String == tagClass,
        plannedExts.contains(tag.lowercased()) {
+        return true
+    }
+    if let type = entry["LSHandlerContentType"] as? String,
+       plannedTypes.contains(type.lowercased()) {
         return true
     }
     for ext in plannedExts where isLegacyDomydutiHandler(entry, ext: ext) {
@@ -432,7 +446,17 @@ handlers.removeAll { entry in
     return false
 }
 
+var writtenTypes: Set<String> = []
+
 for item in planned.reversed() {
+    if let type = declaredType(item.extClean), writtenTypes.insert(type).inserted {
+        handlers.insert([
+            "LSHandlerContentType": type,
+            "LSHandlerModificationDate": modificationDate,
+            "LSHandlerPreferredVersions": [item.roleKey: "-"],
+            item.roleKey: bundleId,
+        ], at: 0)
+    }
     handlers.insert([
         "LSHandlerContentTag": item.extClean,
         "LSHandlerContentTagClass": tagClass,

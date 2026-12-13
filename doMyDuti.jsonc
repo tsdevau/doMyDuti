@@ -213,7 +213,7 @@
     [".tk", "all"],
     [".r", "all"],
     [".R", "all"],
-    [".applescript", "all"],
+    // [".applescript", "all"],
     [".scpt", "all"],
     [".vbs", "all"],
     [".wsf", "all"],
@@ -261,10 +261,6 @@
 
     // Environment Files
     [".env", "all"],
-    [".env.local", "all"],
-    [".env.development", "all"],
-    [".env.production", "all"],
-    [".env.test", "all"],
 
     // ============================================
     // Markup & Documentation
@@ -285,12 +281,12 @@
     // ============================================
     // Database & SQL
     // ============================================
-    [".sql", "all"],
+    // [".sql", "all"],
     [".ddl", "all"],
     [".dml", "all"],
     [".pgsql", "all"],
     [".mysql", "all"],
-    [".sqlite", "all"],
+    // [".sqlite", "all"],
 
     // ============================================
     // Data Formats
@@ -318,7 +314,6 @@
     // ["public.Makefile", "all"],
     [".mk", "all"],
     [".cmake", "all"],
-    [".cmake.in", "all"],
 
     // Package Managers
     [".npmrc", "all"],
@@ -333,12 +328,9 @@
     [".package-lock.json", "all"],
     [".yarn.lock", "all"],
     [".pnpm-lock.yaml", "all"],
-    [".bun.lockb", "all"],
     [".Gemfile", "all"],
     // ["public.Gemfile", "all"],
     [".Gemfile.lock", "all"],
-    [".go.mod", "all"],
-    [".go.sum", "all"],
     [".Cargo.toml", "all"],
     [".Cargo.lock", "all"],
     [".pom.xml", "all"],
@@ -352,7 +344,6 @@
     [".pyproject.toml", "all"],
     [".setup.py", "all"],
     [".setup.cfg", "all"],
-    [".MANIFEST.in", "all"],
     [".Rakefile", "all"],
     // ["public.Rakefile", "all"],
     [".Procfile", "all"],

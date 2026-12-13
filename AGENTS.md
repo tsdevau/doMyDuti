@@ -12,7 +12,7 @@ doMyDuti sets a chosen editor as the default macOS handler for code and developm
 
 ## How it works
 
-- Handlers are written as extension-tag entries (`LSHandlerContentTag` / `public.filename-extension`) in `com.apple.LaunchServices/com.apple.launchservices.secure`, the same store Finder's "Change All…" uses.  Do not reintroduce per-extension `duti` or `LSSetDefaultRoleHandler` calls: macOS 26.4+ shows a confirmation dialog for each one.
+- Each extension gets an extension-tag entry (`LSHandlerContentTag` / `public.filename-extension`) and, when macOS declares a type for it, a content-type entry (`LSHandlerContentType`, e.g. `public.json`).  Both are needed: a tag entry alone is ignored for declared types.  They live in `com.apple.LaunchServices/com.apple.launchservices.secure`, the same store Finder's "Change All…" uses.  Do not reintroduce per-extension `duti` or `LSSetDefaultRoleHandler` calls: macOS 26.4+ shows a confirmation dialog for each one.
 - `duti` is not a dependency.  Runtime requirements are `swift` (Xcode Command Line Tools) and `osascript`; `jq` is optional, with a pure-bash fallback parser.
 - The Swift block also removes `com.domduti.type.<ext>` entries left behind by an earlier version that registered custom UTIs.
 - Config resolution order: `-c`, `$XDG_CONFIG_HOME/doMyDuti/doMyDuti.jsonc`, `~/.doMyDuti.jsonc`, then the script directory.  Bundle ID resolution: `-b`, then the `bundleId` in those same configs, then the script default.
