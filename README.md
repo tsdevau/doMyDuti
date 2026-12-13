@@ -1,8 +1,10 @@
 # doMyDuti - Default File Handler Configuration
 
-A portable, configurable script that sets your preferred text editor or IDE as the default handler for code and development file extensions on macOS.
+A portable, configurable script that sets your preferred text editor or IDE as the default handler for code and development file extensions **and content types (UTIs)** on macOS.
 
-It writes file type and extension handlers straight into the Launch Services preferences (the same store Finder's "Change All…" uses) in one batch, then restarts `lsd` once.  Because it never calls `LSSetDefaultRoleHandler` per extension, macOS 26.4+ does not show a confirmation dialog for every file type.
+It writes extension-tag and content-type handlers straight into the Launch Services preferences (the same store Finder's "Change All…" uses) in one batch, then restarts `lsd` once.  Because it never calls `LSSetDefaultRoleHandler` per entry, macOS 26.4+ does not show a confirmation dialog for every file type.
+
+Extension mappings alone are not enough for many files: macOS often opens by **UTI** (for example `public.plain-text`), which is why TextEdit can still win for plain text or extensionless files until those content types are rebound explicitly.
 
 ## Requirements
 
@@ -75,18 +77,25 @@ The config file is JSONC (JSON with `//` comments):
     [".ts", "all"],
     [".tsx", "all"],
     [".py", "all"]
+  ],
+  "contentTypes": [
+    ["public.plain-text", "all"],
+    ["public.source-code", "all"]
   ]
 }
 ```
 
 - **`bundleId`** (optional): the application to set as handler.
 - **`extensions`**: an array of `[extension, role]` pairs.  Use single-part extensions: macOS only looks at the last part of a file name, so an entry such as `.env.local` or `.go.mod` has no effect.  Role is one of `all`, `viewer`, `editor` or `shell`; use `all` unless you have a reason not to.
+- **`contentTypes`**: an array of `[UTI, role]` pairs for type-based defaults (Launch Services `LSHandlerContentType`).  Use these for abstract parents such as `public.plain-text` that never come from an extension alone.  Same roles as extensions.
 
 To customise, add or comment out entries in your copy of the config.  You can keep several configs and choose one with `-c`, e.g. `./doMyDuti.sh -c ~/configs/webdev.jsonc`.
 
 ### Default Coverage
 
 The bundled `doMyDuti.jsonc` maps 300+ extensions across web development, .NET, most mainstream languages, shell scripts, config and data formats, build and infrastructure files, and tool configs.  Xcode-specific files (`.plist`, `.xib`, `.storyboard`, `.xcodeproj`, `.xcworkspace`) are deliberately left out so they stay with Xcode.
+
+It also binds high-value content types so text-like opens leave TextEdit: `public.plain-text`, `public.text`, UTF-8/UTF-16 plain text, `public.source-code`, `public.script`, `public.shell-script`, `public.unix-executable`, `public.data`, `public.rtf`, `com.apple.rtfd`, `public.html`, and `public.xml`.  **`public.data` is intentionally broad** (extensionless / generic blobs); remove it from your config if that steals handlers you still want elsewhere.
 
 ## Common Bundle IDs
 
@@ -123,13 +132,20 @@ If `~/.local/bin` is not already in your `PATH`, add `export PATH="$PATH:$HOME/.
 
 ## Verification
 
-Changes apply as soon as the script finishes.  Already-open files may need to be reopened.  To check a single extension, if you have `duti` installed (`brew install duti`):
+Changes apply as soon as the script finishes.  Already-open files may need to be reopened.  To check a single extension or UTI, if you have `duti` installed (`brew install duti`):
 
 ```bash
 duti -x ts
+duti -x public.plain-text
 ```
 
-Otherwise, use Finder's Get Info on a file of that type and check "Open with".
+`duti` is optional and used only for verification; doMyDuti does not call it at runtime.
+
+Otherwise, use Finder's Get Info on a file of that type and check "Open with".  For a mystery file, inspect its UTI with:
+
+```bash
+mdls -name kMDItemContentType -name kMDItemContentTypeTree /path/to/file
+```
 
 ## Troubleshooting
 

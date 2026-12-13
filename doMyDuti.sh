@@ -1,9 +1,10 @@
 #!/bin/bash
 
-# Script to set default application handler for code file extensions
-# Writes Launch Services handlers (content type for types macOS knows, extension
-# tag for the rest) and restarts lsd once — no per-extension duti calls, so
-# macOS 26.4+ confirmation dialogs never appear.
+# Script to set default application handlers for file extensions and content
+# types (UTIs). Writes Launch Services handlers (explicit UTIs, declared types
+# for known extensions, and extension tags) then restarts lsd once — no
+# per-entry duti / LSSetDefaultRoleHandler calls, so macOS 26.4+ confirmation
+# dialogs never appear.
 
 set -e  # Exit on error
 
@@ -47,7 +48,8 @@ usage() {
     cat << EOF
 Usage: $(basename "$0") [OPTIONS]
 
-Set default application handler for code file extensions on macOS.
+Set default application handlers for file extensions and content types (UTIs)
+on macOS.
 
 OPTIONS:
     -c, --config FILE       Config file path
@@ -80,7 +82,7 @@ EXAMPLES:
     $(basename "$0") -c ~/my_config.jsonc -b com.microsoft.VSCode
 
 CONFIG FILE FORMAT:
-    JSONC format: Object with bundleId and extensions array
+    JSONC format: Object with optional bundleId, extensions, and contentTypes
     Example:
     {
       "bundleId": "com.todesktop.230313mzl4w4u92",
@@ -88,12 +90,17 @@ CONFIG FILE FORMAT:
         [".ts", "all"],
         [".js", "all"],
         [".py", "all"]
+      ],
+      "contentTypes": [
+        ["public.plain-text", "all"],
+        ["public.source-code", "all"]
       ]
     }
 
     Roles: all, viewer, editor, shell (use "all" unless you need otherwise).
     Lines starting with // are comments and will be ignored.
     The bundleId field is optional and will be used if not specified via CLI.
+    contentTypes bind by UTI (type-based opens); extensions bind by file name.
 
 EOF
     exit 0
@@ -239,78 +246,73 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
     exit 1
 fi
 
-# Function to parse JSONC config file
+# Emit handler lines as: KIND VALUE ROLE
+# KIND is EXT (filename extension) or TYPE (UTI / content type).
 parse_jsonc_config() {
     local config_file="$1"
 
-    # Try using jq if available (preferred method)
     if command -v jq &> /dev/null; then
-        # Strip comments and parse JSON - handle both array and object formats
-        # First try object format with extensions array
-        local result=$(sed 's|//.*||' "$config_file" | jq -r '.extensions[]? | "\(.[0]) \(.[1])"' 2>/dev/null)
+        local stripped
+        stripped=$(sed 's|//.*||' "$config_file")
+        local result
+        result=$(echo "$stripped" | jq -r '
+            (.extensions[]? | "EXT \(.[0]) \(.[1])"),
+            (.contentTypes[]? | "TYPE \(.[0]) \(.[1])")
+        ' 2>/dev/null)
         if [[ -n "$result" ]]; then
             echo "$result"
             return 0
         fi
-        # Fallback to root array format
-        sed 's|//.*||' "$config_file" | jq -r '.[] | "\(.[0]) \(.[1])"' 2>/dev/null && return 0
+        # Legacy root-array format: treat every pair as an extension
+        echo "$stripped" | jq -r '.[] | "EXT \(.[0]) \(.[1])"' 2>/dev/null && return 0
     fi
 
-    # Fallback: Simple parser for JSONC format
-    # Handles format: {"bundleId": "...", "extensions": [[".ext", "role"], ...]}
+    # Fallback: simple JSONC parser for object form with extensions / contentTypes
     local in_extensions=false
-    while IFS= read -r line; do
-        # Strip comments
-        line=$(echo "$line" | sed 's|//.*||' | sed 's|#.*||')
-        # Trim whitespace
-        line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    local in_content_types=false
+    local array_entry_regex="\[[\"']([^\"']+)[\"'][[:space:]]*,[[:space:]]*[\"']([^\"']+)[\"']\]"
+    local line_entry_regex="^\[[\"']([^\"']+)[\"'][[:space:]]*,[[:space:]]*[\"']([^\"']+)[\"']\]\,?"
 
-        # Skip empty lines
+    while IFS= read -r line; do
+        line=$(echo "$line" | sed 's|//.*||' | sed 's|#.*||')
+        line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         [[ -z "$line" ]] && continue
 
-        # Check if we're entering the extensions array
-        if [[ "$line" =~ ^[\"']extensions[\"'][[:space:]]*:[[:space:]]*\[ ]]; then
+        if [[ "$line" =~ ^[\"']extensions[\"'][[:space:]]*: ]]; then
             in_extensions=true
-            # Check if there's an entry on the same line
-            local extension_entry_regex="\[[\"']([^\"']+)[\"'][[:space:]]*,[[:space:]]*[\"']([^\"']+)[\"']\]"
-            if [[ "$line" =~ $extension_entry_regex ]]; then
-                echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+            in_content_types=false
+            if [[ "$line" =~ $array_entry_regex ]]; then
+                echo "EXT ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
             fi
-            continue
-        elif [[ "$line" =~ ^[\"']extensions[\"'][[:space:]]*: ]]; then
-            in_extensions=true
             continue
         fi
 
-        # Skip bundleId line
+        if [[ "$line" =~ ^[\"']contentTypes[\"'][[:space:]]*: ]]; then
+            in_content_types=true
+            in_extensions=false
+            if [[ "$line" =~ $array_entry_regex ]]; then
+                echo "TYPE ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+            fi
+            continue
+        fi
+
         if [[ "$line" =~ ^[\"']bundleId[\"'] ]]; then
             continue
         fi
 
-        # Skip outer brackets and braces (but track when we exit extensions array)
-        if [[ "$line" == "[" ]] && [[ "$in_extensions" == false ]]; then
-            continue
-        fi
-        if [[ "$line" == "]" ]]; then
+        if [[ "$line" == "]" ]] || [[ "$line" == "]," ]]; then
             in_extensions=false
+            in_content_types=false
             continue
         fi
+        [[ "$line" == "[" ]] && continue
         [[ "$line" == "{" ]] && continue
-        [[ "$line" == "}" ]] && { in_extensions=false; continue; }
+        [[ "$line" == "}" ]] && { in_extensions=false; in_content_types=false; continue; }
 
-        # Only process array entries when inside extensions array
-        if [[ "$in_extensions" == true ]]; then
-            # Extract extension and role from array entries like [".ext", "role"] or [".ext", "role"],
-            # Match: ["...", "..."] or ['...', '...'] with optional trailing comma
-            local array_entry_regex="^\[[\"']([^\"']+)[\"'][[:space:]]*,[[:space:]]*[\"']([^\"']+)[\"']\]\,?"
-            if [[ "$line" =~ $array_entry_regex ]]; then
-                local extension="${BASH_REMATCH[1]}"
-                local role="${BASH_REMATCH[2]}"
-
-                if [[ -n "$extension" ]] && [[ -n "$role" ]]; then
-                    echo "$extension $role"
-                fi
-            fi
+        if [[ "$in_extensions" == true ]] && [[ "$line" =~ $line_entry_regex ]]; then
+            echo "EXT ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+        elif [[ "$in_content_types" == true ]] && [[ "$line" =~ $line_entry_regex ]]; then
+            echo "TYPE ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
         fi
     done < "$config_file"
 }
@@ -334,7 +336,9 @@ fi
 # Apply handlers by writing LSHandlers (same store Finder "Change All" uses) then
 # restarting lsd once. Extensions with a declared type (json, md, yaml, ...) need a
 # content-type handler: an extension-tag handler alone is ignored for them.
-# macOS 26.4+ confirms every LSSetDefaultRoleHandler / duti call; this path never invokes those APIs, so no confirmation dialogs appear.
+# Explicit contentTypes cover abstract UTIs (public.plain-text, …) that extension
+# mapping never reaches. macOS 26.4+ confirms every LSSetDefaultRoleHandler / duti
+# call; this path never invokes those APIs, so no confirmation dialogs appear.
 apply_handlers_via_plist() {
     local bundle_id="$1"
     local config_file="$2"
@@ -373,17 +377,23 @@ func isLegacyDomydutiHandler(_ entry: [String: Any], ext: String) -> Bool {
 }
 
 guard let entriesData = try? String(contentsOf: entriesURL, encoding: .utf8) else {
-    fputs("ERROR\tCould not read extension entries\n", stderr)
+    fputs("ERROR\tCould not read handler entries\n", stderr)
     exit(1)
 }
 
-struct PlannedHandler {
-    let extensionValue: String
+struct PlannedExtension {
+    let displayValue: String
     let extClean: String
     let roleKey: String
 }
 
-var planned: [PlannedHandler] = []
+struct PlannedContentType {
+    let identifier: String
+    let roleKey: String
+}
+
+var plannedExtensions: [PlannedExtension] = []
+var plannedContentTypes: [PlannedContentType] = []
 var failCount = 0
 var skipLines: [String] = []
 
@@ -391,36 +401,51 @@ for rawLine in entriesData.split(separator: "\n") {
     let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
     if line.isEmpty { continue }
 
-    let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
-    guard parts.count == 2 else {
+    let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+    guard parts.count == 3 else {
         skipLines.append(line)
         continue
     }
 
-    let extensionValue = parts[0]
-    let role = parts[1]
+    let kind = parts[0].uppercased()
+    let value = parts[1]
+    let role = parts[2]
     guard let roleKey = roleKeys[role.lowercased()] else {
-        print("FAIL\t\(extensionValue)\tunknown role: \(role)")
+        print("FAIL\t\(value)\tunknown role: \(role)")
         failCount += 1
         continue
     }
 
-    let extClean = extensionValue.hasPrefix(".")
-        ? String(extensionValue.dropFirst())
-        : extensionValue
-    if extClean.isEmpty {
-        skipLines.append(extensionValue)
-        continue
+    switch kind {
+    case "EXT":
+        let extClean = value.hasPrefix(".")
+            ? String(value.dropFirst())
+            : value
+        if extClean.isEmpty {
+            skipLines.append(line)
+            continue
+        }
+        plannedExtensions.append(PlannedExtension(
+            displayValue: value,
+            extClean: extClean.lowercased(),
+            roleKey: roleKey
+        ))
+    case "TYPE":
+        let identifier = value.lowercased()
+        if identifier.isEmpty {
+            skipLines.append(line)
+            continue
+        }
+        plannedContentTypes.append(PlannedContentType(
+            identifier: identifier,
+            roleKey: roleKey
+        ))
+    default:
+        skipLines.append(line)
     }
-
-    planned.append(PlannedHandler(
-        extensionValue: extensionValue,
-        extClean: extClean.lowercased(),
-        roleKey: roleKey
-    ))
 }
 
-let plannedExts = Set(planned.map(\.extClean))
+let plannedExts = Set(plannedExtensions.map(\.extClean))
 
 // Dynamic types (dyn.*) have no declared identifier; their tag handler covers them.
 func declaredType(_ ext: String) -> String? {
@@ -428,7 +453,10 @@ func declaredType(_ ext: String) -> String? {
     return type.identifier.lowercased()
 }
 
-let plannedTypes = Set(planned.compactMap { declaredType($0.extClean) })
+var plannedTypes = Set(plannedExtensions.compactMap { declaredType($0.extClean) })
+for item in plannedContentTypes {
+    plannedTypes.insert(item.identifier)
+}
 
 handlers.removeAll { entry in
     if let tag = entry["LSHandlerContentTag"] as? String,
@@ -448,7 +476,7 @@ handlers.removeAll { entry in
 
 var writtenTypes: Set<String> = []
 
-for item in planned.reversed() {
+for item in plannedExtensions.reversed() {
     if let type = declaredType(item.extClean), writtenTypes.insert(type).inserted {
         handlers.insert([
             "LSHandlerContentType": type,
@@ -464,7 +492,21 @@ for item in planned.reversed() {
         "LSHandlerPreferredVersions": [item.roleKey: "-"],
         item.roleKey: bundleId,
     ], at: 0)
-    print("OK\t\(item.extensionValue)")
+    print("OK\t\(item.displayValue)")
+}
+
+for item in plannedContentTypes.reversed() {
+    if writtenTypes.insert(item.identifier).inserted {
+        handlers.insert([
+            "LSHandlerContentType": item.identifier,
+            "LSHandlerModificationDate": modificationDate,
+            "LSHandlerPreferredVersions": [item.roleKey: "-"],
+            item.roleKey: bundleId,
+        ], at: 0)
+        print("OK\t\(item.identifier)")
+    } else {
+        print("OK\t\(item.identifier)")
+    }
 }
 
 for line in skipLines {
@@ -490,9 +532,10 @@ SWIFT
     fi
 }
 
-# Count total entries
-TOTAL_ENTRIES=$(parse_jsonc_config "$CONFIG_FILE" | wc -l | tr -d ' ')
-echo -e "${BLUE}Found ${TOTAL_ENTRIES} file extension mappings to configure${NC}"
+ENTRIES=$(parse_jsonc_config "$CONFIG_FILE")
+EXT_COUNT=$(printf '%s\n' "$ENTRIES" | awk '$1 == "EXT" { c++ } END { print c+0 }')
+TYPE_COUNT=$(printf '%s\n' "$ENTRIES" | awk '$1 == "TYPE" { c++ } END { print c+0 }')
+echo -e "${BLUE}Found ${EXT_COUNT} file extension mapping(s) and ${TYPE_COUNT} content type(s) to configure${NC}"
 echo -e "${CYAN}ℹ Writing Launch Services handlers in one batch (no confirmation dialogs)${NC}"
 echo ""
 
