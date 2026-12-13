@@ -30,23 +30,17 @@ else
 fi
 echo ""
 
-# Check if duti is installed
+# Check prerequisites
 echo -e "${BLUE}Checking prerequisites...${NC}"
-if ! command -v duti &> /dev/null; then
-    echo -e "${YELLOW}⚠ duti is not installed${NC}"
-    echo -e "${BLUE}Installing duti via Homebrew...${NC}"
-
-    if ! command -v brew &> /dev/null; then
-        echo -e "${RED}✗ Homebrew is not installed${NC}"
-        echo -e "${YELLOW}Please install Homebrew first: https://brew.sh${NC}"
-        echo -e "${YELLOW}Then run: curl -fsSL ${REPO_URL}/install.sh | bash${NC}"
-        exit 1
-    fi
-
-    brew install duti
-    echo -e "${GREEN}✓ duti installed${NC}"
-else
-    echo -e "${GREEN}✓ duti is already installed${NC}"
+if ! command -v swift &> /dev/null; then
+    echo -e "${RED}✗ swift is not installed${NC}"
+    echo -e "${YELLOW}doMyDuti.sh needs the Xcode Command Line Tools. Install them with:${NC}"
+    echo -e "${YELLOW}xcode-select --install${NC}"
+    exit 1
+fi
+echo -e "${GREEN}✓ swift is available${NC}"
+if ! command -v jq &> /dev/null; then
+    echo -e "${YELLOW}⚠ jq not found (optional; a built-in parser is used instead)${NC}"
 fi
 
 echo ""
