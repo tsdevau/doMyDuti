@@ -33,7 +33,7 @@
 → Same config file works with any application
 
 ✨ FLEXIBLE
-→ Works with Cursor, VS Code, Sublime, or any editor
+→ Works with Grok Build (formerly Cursor), VS Code, Sublime, or any editor
 → Override defaults via command line
 → Config file bundle IDs ignored when using -b option
 
@@ -52,7 +52,7 @@ brew install duti
 chmod +x *.sh
 
 3️⃣ Run configuration
-./doMyDuti.sh                         # For Cursor
+./doMyDuti.sh                         # For Grok Build
 ./doMyDuti.sh -b com.microsoft.VSCode # For VS Code
 
 4️⃣ Verify (optional)
@@ -62,7 +62,7 @@ duti -x ts
 📝 USAGE EXAMPLES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-# Default (Cursor with config in same directory)
+# Default (Grok Build with config in same directory)
 ./doMyDuti.sh
 
 # Different application
@@ -83,7 +83,7 @@ duti -x ts
 🎨 COMMON BUNDLE IDS
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Cursor com.todesktop.230313mzl4w4u92
+Grok Build com.todesktop.230313mzl4w4u92
 VS Code com.microsoft.VSCode
 Sublime Text com.sublimetext.4
 Zed dev.zed.Zed
@@ -159,7 +159,7 @@ b. Make scripts executable: chmod +x *.sh
 c. Optionally run: ./install.sh (interactive setup)
 
 2. BASIC USAGE
-./doMyDuti.sh                         # Use Cursor with default config
+./doMyDuti.sh                         # Use Grok Build with default config
 ./doMyDuti.sh -b com.microsoft.VSCode # Use VS Code
 ./doMyDuti.sh -c ~/my_config.txt      # Custom config
 ./doMyDuti.sh -h                      # Show help
