@@ -4,7 +4,6 @@
 # Writes Launch Services extension-tag handlers (Finder "Change All" style) and
 # restarts lsd once — no per-extension duti calls, so macOS 26.4+ confirmation
 # dialogs never appear.
-# Created: $(date +"%d/%m/%Y %H:%M")
 
 set -e  # Exit on error
 
@@ -53,8 +52,7 @@ Set default application handler for code file extensions on macOS.
 OPTIONS:
     -c, --config FILE       Config file path
     -b, --bundleId ID       Application bundle ID
-    -i, --immediate         Accepted for compatibility; same as default (no dialogs)
-    -h, --help             Show this help message
+    -h, --help              Show this help message
 
 BUNDLE ID RESOLUTION ORDER:
     1. CLI parameter (-b/--bundleId)
@@ -93,6 +91,7 @@ CONFIG FILE FORMAT:
       ]
     }
 
+    Roles: all, viewer, editor, shell (use "all" unless you need otherwise).
     Lines starting with // are comments and will be ignored.
     The bundleId field is optional and will be used if not specified via CLI.
 
@@ -102,7 +101,6 @@ EOF
 
 # Parse arguments
 USER_CONFIG_FILE=""
-USE_IMMEDIATE=false
 while [[ $# -gt 0 ]]; do
     case $1 in
         -c|--config)
@@ -112,10 +110,6 @@ while [[ $# -gt 0 ]]; do
         -b|--bundleId)
             USER_BUNDLE_ID="$2"
             shift 2
-            ;;
-        -i|--immediate)
-            USE_IMMEDIATE=true
-            shift
             ;;
         -h|--help)
             usage
@@ -476,9 +470,6 @@ SWIFT
 TOTAL_ENTRIES=$(parse_jsonc_config "$CONFIG_FILE" | wc -l | tr -d ' ')
 echo -e "${BLUE}Found ${TOTAL_ENTRIES} file extension mappings to configure${NC}"
 echo -e "${CYAN}ℹ Writing Launch Services handlers in one batch (no confirmation dialogs)${NC}"
-if [[ "$USE_IMMEDIATE" == true ]]; then
-    echo -e "${CYAN}ℹ --immediate is accepted for compatibility; duti/dialogs are no longer used${NC}"
-fi
 echo ""
 
 # Process the config file
