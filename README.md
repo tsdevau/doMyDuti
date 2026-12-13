@@ -11,7 +11,7 @@ brew install duti
 # 2. Make script executable
 chmod +x doMyDuti.sh
 
-# 3. Configure file handlers (default: Cursor)
+# 3. Configure file handlers (default: Grok Build)
 ./doMyDuti.sh
 
 # Or with VS Code
@@ -59,19 +59,19 @@ duti -x ts
 
 ### Common Bundle IDs
 
-| Application   | Bundle ID                       |
-| ------------- | ------------------------------- |
-| Cursor        | `com.todesktop.230313mzl4w4u92` |
-| VS Code       | `com.microsoft.VSCode`          |
-| Sublime Text  | `com.sublimetext.4`             |
-| Zed           | `dev.zed.Zed`                   |
-| BBEdit        | `com.barebones.bbedit`          |
-| TextMate      | `com.macromates.TextMate`       |
-| Atom          | `com.github.atom`               |
-| Nova          | `com.panic.Nova`                |
-| IntelliJ IDEA | `com.jetbrains.intellij`        |
-| WebStorm      | `com.jetbrains.WebStorm`        |
-| PyCharm       | `com.jetbrains.pycharm`         |
+| Application                  | Bundle ID                       |
+| ---------------------------- | ------------------------------- |
+| Grok Build (formerly Cursor) | `com.todesktop.230313mzl4w4u92` |
+| VS Code                      | `com.microsoft.VSCode`          |
+| Sublime Text                 | `com.sublimetext.4`             |
+| Zed                          | `dev.zed.Zed`                   |
+| BBEdit                       | `com.barebones.bbedit`          |
+| TextMate                     | `com.macromates.TextMate`       |
+| Atom                         | `com.github.atom`               |
+| Nova                         | `com.panic.Nova`                |
+| IntelliJ IDEA                | `com.jetbrains.intellij`        |
+| WebStorm                     | `com.jetbrains.WebStorm`        |
+| PyCharm                      | `com.jetbrains.pycharm`         |
 
 **Find any bundle ID:**
 ```bash
@@ -142,7 +142,7 @@ The bundle ID is resolved in this priority order:
 2. **XDG_CONFIG_HOME config** - `bundleId` field in `$XDG_CONFIG_HOME/doMyDuti/doMyDuti.jsonc`
 3. **User home config** - `bundleId` field in `~/.doMyDuti.jsonc`
 4. **Script default config** - `bundleId` field in script directory's `doMyDuti.jsonc`
-5. **Script default** - `com.todesktop.230313mzl4w4u92` (Cursor)
+5. **Script default** - `com.todesktop.230313mzl4w4u92` (Grok Build, formerly Cursor)
 
 ## 📝 Configuration File Format
 
@@ -277,7 +277,8 @@ osascript -e 'id of application "Application Name"'
 mdls -name kMDItemCFBundleIdentifier -r /Applications/Application.app
 
 # Examples:
-osascript -e 'id of application "Cursor"'        # com.todesktop.230313mzl4w4u92
+osascript -e 'id of application "Grok Build"'    # com.todesktop.230313mzl4w4u92
+mdls -name kMDItemCFBundleIdentifier -r "/Applications/Grok Build.app"  # com.todesktop.230313mzl4w4u92
 osascript -e 'id of application "Visual Studio Code"'  # com.microsoft.VSCode
 osascript -e 'id of application "Sublime Text"'  # com.sublimetext.4
 ```
@@ -352,7 +353,7 @@ After running the script, verify the configuration:
 duti -x ts
 
 # List all handlers for your application
-duti -l | grep -i cursor
+duti -l | grep -i "grok build"
 duti -l | grep -i "visual studio code"
 ```
 
@@ -495,7 +496,7 @@ brew install jq
 
 ## 🔄 Workflow Examples
 
-### Setup for Cursor (Default)
+### Setup for Grok Build (Default)
 ```bash
 cd ~/Downloads  # Or wherever you saved the files
 chmod +x doMyDuti.sh

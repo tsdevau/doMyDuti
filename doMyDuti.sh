@@ -11,7 +11,7 @@ set -e  # Exit on error
 # Default values
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_CONFIG_FILE="${SCRIPT_DIR}/doMyDuti.jsonc"
-DEFAULT_BUNDLE_ID="com.todesktop.230313mzl4w4u92"
+DEFAULT_BUNDLE_ID="com.todesktop.230313mzl4w4u92"  # Grok Build (formerly Cursor)
 
 # Parse command-line arguments
 CONFIG_FILE=""
@@ -60,7 +60,7 @@ BUNDLE ID RESOLUTION ORDER:
     1. CLI parameter (-b/--bundleId)
     2. Config file in \$XDG_CONFIG_HOME/doMyDuti/doMyDuti.jsonc
     3. Config file in ~/.doMyDuti.jsonc
-    4. Script default: ${DEFAULT_BUNDLE_ID}
+    4. Script default: ${DEFAULT_BUNDLE_ID} (Grok Build)
 
 CONFIG FILE RESOLUTION ORDER:
     1. File specified with -c/--config flag

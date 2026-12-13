@@ -142,7 +142,7 @@ echo ""
 echo -e "${BLUE}Quick test:${NC}"
 echo -e "${YELLOW}${INSTALL_DIR}/doMyDuti.sh -h${NC}"
 echo ""
-echo -e "${BLUE}To configure Cursor (default):${NC}"
+echo -e "${BLUE}To configure Grok Build (default):${NC}"
 echo -e "${YELLOW}${INSTALL_DIR}/doMyDuti.sh${NC}"
 echo ""
 echo -e "${BLUE}To configure VS Code:${NC}"
@@ -158,7 +158,7 @@ echo ""
 # Offer to run the configuration immediately
 if [[ -t 0 ]]; then
     echo -e "${BLUE}Would you like to configure file handlers now?${NC}"
-    echo -e "${YELLOW}This will set Cursor as the default handler for code files.${NC}"
+    echo -e "${YELLOW}This will set Grok Build as the default handler for code files.${NC}"
     read -p "Run configuration now? [y/N]: " -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
