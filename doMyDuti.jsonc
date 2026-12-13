@@ -1,5 +1,31 @@
 {
   "bundleId": "com.todesktop.230313mzl4w4u92",
+
+  // ============================================
+  // Content types (UTIs) — type-based defaults
+  // ============================================
+  // Abstract / parent types TextEdit and Launch Services use when the
+  // extension alone is not enough (extensionless files, plain text, etc.).
+  // public.data is intentionally broad so generic blobs leave TextEdit.
+  "contentTypes": [
+    ["com.apple.rtfd", "all"],
+    ["public.data", "all"],
+    ["public.html", "all"],
+    ["public.plain-text", "all"],
+    ["public.rtf", "all"],
+    ["public.script", "all"],
+    ["public.shell-script", "all"],
+    ["public.source-code", "all"],
+    ["public.text", "all"],
+    ["public.unix-executable", "all"],
+    ["public.utf16-external-plain-text", "all"],
+    ["public.utf16-plain-text", "all"],
+    ["public.utf8-plain-text", "all"],
+    ["public.xml", "all"]
+  ],
+
+  // File Extensions — extension-based defaults
+  // ============================================
   "extensions": [
     // ============================================
     // Core File Associations
@@ -479,28 +505,5 @@
     [".avsc", "all"],
     [".avdl", "all"],
     [".avpr", "all"]
-  ],
-
-  // ============================================
-  // Content types (UTIs) — type-based defaults
-  // ============================================
-  // Abstract / parent types TextEdit and Launch Services use when the
-  // extension alone is not enough (extensionless files, plain text, etc.).
-  // public.data is intentionally broad so generic blobs leave TextEdit.
-  "contentTypes": [
-    ["public.plain-text", "all"],
-    ["public.text", "all"],
-    ["public.utf8-plain-text", "all"],
-    ["public.utf16-external-plain-text", "all"],
-    ["public.utf16-plain-text", "all"],
-    ["public.source-code", "all"],
-    ["public.script", "all"],
-    ["public.shell-script", "all"],
-    ["public.unix-executable", "all"],
-    ["public.data", "all"],
-    ["public.rtf", "all"],
-    ["com.apple.rtfd", "all"],
-    ["public.html", "all"],
-    ["public.xml", "all"]
   ]
 }
